@@ -19,6 +19,10 @@ export const metadata: Metadata = {
   description:
     "Your no-bullshit nutrition coach. Any dish, made to fit your macros.",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/icon.svg",
+    apple: "/apple-touch-icon.png",
+  },
   appleWebApp: {
     capable: true,
     title: "MakeItHealthy",
