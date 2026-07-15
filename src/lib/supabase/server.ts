@@ -7,7 +7,9 @@ export function createClient() {
   const cookieStore = cookies();
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://localhost:54321",
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "anon-key-placeholder",
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+      "publishable-key-placeholder",
     {
       cookies: {
         getAll() {
@@ -31,7 +33,9 @@ export function createClient() {
 export function createServiceClient() {
   return createSupabaseClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://localhost:54321",
-    process.env.SUPABASE_SERVICE_ROLE_KEY ?? "service-key-placeholder",
+    process.env.SUPABASE_SECRET_KEY ??
+      process.env.SUPABASE_SERVICE_ROLE_KEY ??
+      "secret-key-placeholder",
     { auth: { persistSession: false } }
   );
 }
