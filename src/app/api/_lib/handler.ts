@@ -1,0 +1,64 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { checkUsage, recordUsage } from "@/lib/usage";
+import { AiError } from "@/lib/ai/client";
+import type { Profile } from "@/lib/types";
+
+export const FRIENDLY_ERROR =
+  "Something went wrong on our end. Give it another try — your streak isn't broken.";
+
+export const MALFORMED_ERROR =
+  "I garbled that one. Hit retry and I'll take another pass at it.";
+
+export interface AuthedContext {
+  userId: string;
+  profile: Profile | null;
+}
+
+// Auth + usage-cap gate + friendly error normalization for every AI route.
+// NEVER leaks raw error details to the client.
+export async function withAiGuard(
+  handler: (ctx: AuthedContext) => Promise<NextResponse>
+): Promise<NextResponse> {
+  try {
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "Please sign in first." },
+        { status: 401 }
+      );
+    }
+
+    const usage = await checkUsage(user.id);
+    if (!usage.allowed) {
+      return NextResponse.json(
+        { error: usage.message, limited: true },
+        { status: 429 }
+      );
+    }
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    const response = await handler({
+      userId: user.id,
+      profile: (profile as Profile) ?? null,
+    });
+    await recordUsage(user.id);
+    return response;
+  } catch (err) {
+    console.error("AI route error:", err);
+    const message =
+      err instanceof AiError && err.kind === "malformed"
+        ? MALFORMED_ERROR
+        : FRIENDLY_ERROR;
+    return NextResponse.json({ error: message, retry: true }, { status: 502 });
+  }
+}
