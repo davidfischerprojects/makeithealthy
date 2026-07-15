@@ -27,16 +27,14 @@ export const recipeSchema = z.object({
   verdict_rating: z.enum(["great_fit", "workable", "poor_fit"]),
 });
 
-export const pantryIdeasSchema = z.object({
-  ideas: z
-    .array(
-      z.object({
-        title: z.string().min(1),
-        description: z.string(),
-        estimated_macros: macrosSchema,
-      })
-    )
-    .min(1),
+export const activityAnalysisSchema = z.object({
+  activity_level: z.enum([
+    "sedentary",
+    "light",
+    "moderate",
+    "active",
+    "very_active",
+  ]),
 });
 
 export const photoParseSchema = z.object({
@@ -47,6 +45,6 @@ export const photoParseSchema = z.object({
   message: z.string(),
 });
 
+export type ActivityAnalysisOutput = z.infer<typeof activityAnalysisSchema>;
 export type RecipeOutput = z.infer<typeof recipeSchema>;
-export type PantryIdeasOutput = z.infer<typeof pantryIdeasSchema>;
 export type PhotoParseOutput = z.infer<typeof photoParseSchema>;

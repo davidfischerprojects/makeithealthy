@@ -9,18 +9,26 @@ import { DrawerShell } from "@/components/drawer/drawer-shell";
 import { cn } from "@/lib/utils";
 
 export function PantryDrawer({
+  initialItems,
   onClose,
-  onSubmit,
+  onSaved,
 }: {
+  initialItems: string[] | null;
   onClose: () => void;
-  onSubmit: (items: string[]) => void;
+  onSaved: (items: string[]) => void;
 }) {
-  // Common staples start CHECKED; user unchecks what they don't keep.
-  const [checked, setChecked] = useState<Set<string>>(
-    () => new Set(COMMON_STAPLES.flatMap((g) => g.items))
+  const knownItems = new Set([
+    ...COMMON_STAPLES.flatMap((group) => group.items),
+    ...HEALTHY_STAPLES.map(({ item }) => item),
+  ]);
+  const savedItems = initialItems ?? COMMON_STAPLES.flatMap((group) => group.items);
+  const [checked, setChecked] = useState<Set<string>>(() => new Set(savedItems));
+  const [extras, setExtras] = useState<string[]>(() =>
+    savedItems.filter((item) => !knownItems.has(item))
   );
-  const [extras, setExtras] = useState<string[]>([]);
   const [extraInput, setExtraInput] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   function toggle(item: string) {
     setChecked((prev) => {
@@ -32,11 +40,44 @@ export function PantryDrawer({
   }
 
   function addExtra() {
-    const v = extraInput.trim();
-    if (!v) return;
-    setExtras((prev) => [...prev, v]);
-    setChecked((prev) => new Set(prev).add(v));
+    const value = extraInput.trim();
+    if (!value) return;
+    setExtras((prev) =>
+      prev.some((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase())
+        ? prev
+        : [...prev, value]
+    );
+    setChecked((prev) => new Set(prev).add(value));
     setExtraInput("");
+  }
+
+  async function savePantry() {
+    setSaving(true);
+    setError("");
+    const items = Array.from(checked);
+    try {
+      const response = await fetch("/api/pantry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const data = (await response.json().catch(() => null)) as
+        | { items?: string[]; error?: string }
+        | null;
+      if (!response.ok || !data?.items) {
+        throw new Error(data?.error ?? "Couldn't save your pantry. Try again.");
+      }
+      onSaved(data.items);
+      onClose();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Couldn't save your pantry. Try again."
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   function ItemChip({ item }: { item: string }) {
@@ -125,12 +166,9 @@ export function PantryDrawer({
         )}
       </div>
 
-      <Button
-        className="w-full"
-        disabled={checked.size === 0}
-        onClick={() => onSubmit(Array.from(checked))}
-      >
-        Give me ideas ({checked.size} items)
+      {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
+      <Button className="w-full" disabled={saving} onClick={savePantry}>
+        {saving ? "Saving…" : `Save pantry (${checked.size} items)`}
       </Button>
     </DrawerShell>
   );

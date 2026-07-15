@@ -10,6 +10,7 @@ create table if not exists public.profiles (
   activity_level text check (
     activity_level in ('sedentary', 'light', 'moderate', 'active', 'very_active')
   ),
+  activity_description text not null default '',
   goal text check (goal in ('lose_fat', 'maintain', 'build_muscle')),
   dietary_restrictions text[] default '{}',
   hard_constraints text default '',
@@ -21,6 +22,9 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+alter table public.profiles
+  add column if not exists activity_description text not null default '';
+
 alter table public.profiles enable row level security;
 
 create policy "profiles owner select" on public.profiles
@@ -30,6 +34,24 @@ create policy "profiles owner insert" on public.profiles
 create policy "profiles owner update" on public.profiles
   for update using (auth.uid() = user_id);
 create policy "profiles owner delete" on public.profiles
+  for delete using (auth.uid() = user_id);
+
+-- ============ user_pantries ============
+create table if not exists public.user_pantries (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  items text[] not null default '{}',
+  updated_at timestamptz not null default now()
+);
+
+alter table public.user_pantries enable row level security;
+
+create policy "pantries owner select" on public.user_pantries
+  for select using (auth.uid() = user_id);
+create policy "pantries owner insert" on public.user_pantries
+  for insert with check (auth.uid() = user_id);
+create policy "pantries owner update" on public.user_pantries
+  for update using (auth.uid() = user_id);
+create policy "pantries owner delete" on public.user_pantries
   for delete using (auth.uid() = user_id);
 
 -- ============ saved_recipes ============

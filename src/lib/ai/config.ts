@@ -5,11 +5,11 @@
 
 export const MODELS = {
   // Cheapest capable model: parsing, follow-ups, pantry ideas.
-  light: "claude-3-5-haiku-latest",
+  light: process.env.ANTHROPIC_LIGHT_MODEL || "claude-haiku-4-5",
   // Stronger model: main recipe reasoning and optimization.
-  heavy: "claude-sonnet-4-20250514",
+  heavy: process.env.ANTHROPIC_HEAVY_MODEL || "claude-sonnet-4-5",
   // Vision-capable model: PHOTO mode always routes here.
-  vision: "claude-sonnet-4-20250514",
+  vision: process.env.ANTHROPIC_VISION_MODEL || "claude-sonnet-4-5",
 } as const;
 
 // ---- Cost controls (starting values) ----

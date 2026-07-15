@@ -11,13 +11,29 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-const ACTIVITY_OPTIONS: { value: ActivityLevel; label: string }[] = [
-  { value: "sedentary", label: "Sedentary (desk job, little exercise)" },
-  { value: "light", label: "Light (1–3 workouts/week)" },
-  { value: "moderate", label: "Moderate (3–5 workouts/week)" },
-  { value: "active", label: "Active (6–7 workouts/week)" },
-  { value: "very_active", label: "Very active (hard training + physical job)" },
-];
+const KG_PER_POUND = 0.45359237;
+const CM_PER_INCH = 2.54;
+const MIN_HEIGHT_INCHES = 48;
+const MAX_HEIGHT_INCHES = 84;
+const HEIGHT_OPTIONS = Array.from(
+  { length: MAX_HEIGHT_INCHES - MIN_HEIGHT_INCHES + 1 },
+  (_, index) => MIN_HEIGHT_INCHES + index
+);
+
+function formatHeight(totalInches: number) {
+  return `${Math.floor(totalInches / 12)} ft ${totalInches % 12} in`;
+}
+
+function initialWeightPounds(profile: Profile | null) {
+  if (!profile?.weight_kg) return "";
+  return (profile.weight_kg / KG_PER_POUND).toFixed(1);
+}
+
+function initialHeightInches(profile: Profile | null) {
+  if (!profile?.height_cm) return "";
+  const inches = Math.round(profile.height_cm / CM_PER_INCH);
+  return Math.min(MAX_HEIGHT_INCHES, Math.max(MIN_HEIGHT_INCHES, inches)).toString();
+}
 
 const GOAL_OPTIONS: { value: Goal; label: string }[] = [
   { value: "lose_fat", label: "Lose fat" },
@@ -50,10 +66,13 @@ export function ProfileForm({
   const router = useRouter();
   const [age, setAge] = useState(initial?.age?.toString() ?? "");
   const [sex, setSex] = useState<Sex | "">(initial?.sex ?? "");
-  const [weight, setWeight] = useState(initial?.weight_kg?.toString() ?? "");
-  const [height, setHeight] = useState(initial?.height_cm?.toString() ?? "");
+  const [weight, setWeight] = useState(initialWeightPounds(initial));
+  const [height, setHeight] = useState(initialHeightInches(initial));
   const [activity, setActivity] = useState<ActivityLevel | "">(
     initial?.activity_level ?? ""
+  );
+  const [activityDescription, setActivityDescription] = useState(
+    initial?.activity_description ?? ""
   );
   const [goal, setGoal] = useState<Goal | "">(initial?.goal ?? "");
   const [restrictions, setRestrictions] = useState<string[]>(
@@ -63,6 +82,7 @@ export function ProfileForm({
     initial?.hard_constraints ?? ""
   );
   const [saving, setSaving] = useState(false);
+  const [saveStage, setSaveStage] = useState<"analyzing" | "saving">("analyzing");
   const [error, setError] = useState("");
 
   const targets = useMemo(() => {
@@ -70,8 +90,8 @@ export function ProfileForm({
     return computeTargets({
       age: Number(age),
       sex,
-      weight_kg: Number(weight),
-      height_cm: Number(height),
+      weight_kg: Number(weight) * KG_PER_POUND,
+      height_cm: Number(height) * CM_PER_INCH,
       activity_level: activity,
       goal,
     });
@@ -85,30 +105,72 @@ export function ProfileForm({
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!targets) return;
+    if (!age || !sex || !weight || !height || !goal) return;
+
     setSaving(true);
+    setSaveStage("analyzing");
     setError("");
-    const supabase = createClient();
-    const { error: dbError } = await supabase.from("profiles").upsert({
-      user_id: userId,
-      age: Number(age),
-      sex,
-      weight_kg: Number(weight),
-      height_cm: Number(height),
-      activity_level: activity,
-      goal,
-      dietary_restrictions: restrictions,
-      hard_constraints: constraints,
-      ...targets,
-      updated_at: new Date().toISOString(),
-    });
-    setSaving(false);
-    if (dbError) {
-      setError("Couldn't save your profile. Try again.");
-      return;
+
+    try {
+      const response = await fetch("/api/analyze-activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activityDescription }),
+      });
+      const result = (await response.json().catch(() => ({}))) as {
+        activity_level?: ActivityLevel;
+        error?: string;
+      };
+      if (!response.ok || !result.activity_level) {
+        throw new Error(
+          result.error ?? "I couldn't analyze your activity. Try again."
+        );
+      }
+
+      const inferredActivity = result.activity_level;
+      const weightKg = Number(weight) * KG_PER_POUND;
+      const heightCm = Number(height) * CM_PER_INCH;
+      const updatedTargets = computeTargets({
+        age: Number(age),
+        sex,
+        weight_kg: weightKg,
+        height_cm: heightCm,
+        activity_level: inferredActivity,
+        goal,
+      });
+      setActivity(inferredActivity);
+      setSaveStage("saving");
+
+      const supabase = createClient();
+      const { error: dbError } = await supabase.from("profiles").upsert({
+        user_id: userId,
+        age: Number(age),
+        sex,
+        weight_kg: weightKg,
+        height_cm: heightCm,
+        activity_level: inferredActivity,
+        activity_description: activityDescription.trim(),
+        goal,
+        dietary_restrictions: restrictions,
+        hard_constraints: constraints,
+        ...updatedTargets,
+        updated_at: new Date().toISOString(),
+      });
+      if (dbError) {
+        throw new Error("Couldn't save your profile. Try again.");
+      }
+
+      router.push(redirectTo);
+      router.refresh();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Couldn't save your profile. Try again."
+      );
+    } finally {
+      setSaving(false);
     }
-    router.push(redirectTo);
-    router.refresh();
   }
 
   return (
@@ -147,12 +209,12 @@ export function ProfileForm({
           </div>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="weight">Weight (kg)</Label>
+          <Label htmlFor="weight">Weight (lb)</Label>
           <Input
             id="weight"
             type="number"
-            min={30}
-            max={300}
+            min={66}
+            max={661}
             step="0.1"
             required
             value={weight}
@@ -160,38 +222,45 @@ export function ProfileForm({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="height">Height (cm)</Label>
-          <Input
+          <Label htmlFor="height">Height</Label>
+          <select
             id="height"
-            type="number"
-            min={100}
-            max={250}
             required
             value={height}
             onChange={(e) => setHeight(e.target.value)}
-          />
+            className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="" disabled>
+              Select height
+            </option>
+            {HEIGHT_OPTIONS.map((inches) => (
+              <option key={inches} value={inches}>
+                {formatHeight(inches)}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
       <div className="space-y-1.5">
-        <Label>Activity level</Label>
-        <div className="space-y-1.5">
-          {ACTIVITY_OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              onClick={() => setActivity(o.value)}
-              className={cn(
-                "block w-full rounded-md border px-3 py-2 text-left text-sm",
-                activity === o.value
-                  ? "border-primary bg-primary/5 font-medium"
-                  : "border-input bg-card"
-              )}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
+        <Label htmlFor="activity-description">Tell me about your activity</Label>
+        <Textarea
+          id="activity-description"
+          required
+          minLength={20}
+          maxLength={2000}
+          placeholder="e.g. I kitesurf for a couple of hours about 4 days a week, and I'm trying to get to the gym more consistently. I work at a desk most days."
+          value={activityDescription}
+          onChange={(e) => {
+            setActivityDescription(e.target.value);
+            setActivity("");
+          }}
+          className="min-h-28"
+        />
+        <p className="text-xs text-muted-foreground">
+          Include sports, workouts, duration, frequency, and how active your work is.
+          I&apos;ll use this to estimate your activity level.
+        </p>
       </div>
 
       <div className="space-y-1.5">
@@ -279,8 +348,24 @@ export function ProfileForm({
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      <Button type="submit" className="w-full" disabled={!targets || saving}>
-        {saving ? "Saving…" : submitLabel}
+      <Button
+        type="submit"
+        className="w-full"
+        disabled={
+          !age ||
+          !sex ||
+          !weight ||
+          !height ||
+          activityDescription.trim().length < 20 ||
+          !goal ||
+          saving
+        }
+      >
+        {saving
+          ? saveStage === "analyzing"
+            ? "Analyzing activity…"
+            : "Saving…"
+          : submitLabel}
       </Button>
     </form>
   );

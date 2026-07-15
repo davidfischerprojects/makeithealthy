@@ -13,6 +13,7 @@ export const MALFORMED_ERROR =
 export interface AuthedContext {
   userId: string;
   profile: Profile | null;
+  pantryItems: string[];
 }
 
 // Auth + usage-cap gate + friendly error normalization for every AI route.
@@ -41,15 +42,19 @@ export async function withAiGuard(
       );
     }
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("user_id", user.id)
-      .maybeSingle();
+    const [{ data: profile }, { data: pantry }] = await Promise.all([
+      supabase.from("profiles").select("*").eq("user_id", user.id).maybeSingle(),
+      supabase
+        .from("user_pantries")
+        .select("items")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
 
     const response = await handler({
       userId: user.id,
       profile: (profile as Profile) ?? null,
+      pantryItems: pantry?.items ?? [],
     });
     await recordUsage(user.id);
     return response;

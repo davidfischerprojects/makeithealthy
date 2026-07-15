@@ -15,6 +15,7 @@ export interface Profile {
   weight_kg: number | null;
   height_cm: number | null;
   activity_level: ActivityLevel | null;
+  activity_description: string;
   goal: Goal | null;
   dietary_restrictions: string[];
   hard_constraints: string;
@@ -56,10 +57,10 @@ export interface OptimizedRecipe {
   servings: number;
 }
 
-export interface RecipeIdea {
-  title: string;
-  description: string;
-  estimated_macros: Macros;
+export interface UserPantry {
+  user_id: string;
+  items: string[];
+  updated_at: string;
 }
 
 export interface SavedRecipe {

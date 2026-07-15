@@ -45,17 +45,15 @@ export const RECIPE_JSON_INSTRUCTIONS = `Respond with ONLY a JSON object (no mar
 }
 Each swap must be independent so the user can adopt only the ones they'll tolerate.`;
 
-export const PANTRY_IDEAS_JSON_INSTRUCTIONS = `Respond with ONLY a JSON object (no markdown fences, no prose) with this exact shape:
-{
-  "ideas": [
-    {
-      "title": "<recipe idea name>",
-      "description": "<one sentence on what it is and why it fits their targets>",
-      "estimated_macros": ${MACROS_SHAPE}
-    }
-  ]
-}
-Return 3 to 4 ideas. Estimated macros only — do NOT include full recipes. Use the user's pantry items but do NOT force use of every item; assume common staples (oil, salt, spices) are present.`;
+export const ACTIVITY_ANALYSIS_JSON_INSTRUCTIONS = `Classify the user's overall habitual activity for calorie-target calculations. Consider training type, frequency, duration, intensity, occupation, and consistency together. Do not infer their goal. Choose exactly one:
+- sedentary: desk-based or mostly inactive, with little deliberate exercise
+- light: light exercise about 1-3 days per week
+- moderate: moderate exercise about 3-5 days per week
+- active: hard exercise about 6-7 days per week or a substantially active lifestyle
+- very_active: very hard training combined with a physical job, or similarly exceptional sustained activity
+
+Respond with ONLY this JSON object and no prose:
+{"activity_level":"sedentary" | "light" | "moderate" | "active" | "very_active"}`;
 
 export const PHOTO_PARSE_JSON_INSTRUCTIONS = `You are reading a photo that should contain a recipe (handwritten or from a cookbook page). Respond with ONLY a JSON object (no markdown fences, no prose):
 {
@@ -77,7 +75,8 @@ export function profileContext(profile: Profile | null): string {
     ? profile.dietary_restrictions.join(", ")
     : "none";
   return `USER PROFILE (tune everything to this):
-- Age ${profile.age}, ${profile.sex}, ${profile.weight_kg}kg, ${profile.height_cm}cm, activity: ${profile.activity_level}
+- Age ${profile.age}, ${profile.sex}, ${profile.weight_kg}kg, ${profile.height_cm}cm, activity tier: ${profile.activity_level}
+- Activity description: ${profile.activity_description || "not provided"}
 - Goal: ${profile.goal}
 - Daily targets: ${profile.target_calories} kcal, ${profile.target_protein_g}g protein, ${profile.target_carbs_g}g carbs, ${profile.target_fat_g}g fat
 - Dietary restrictions: ${restrictions}

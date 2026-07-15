@@ -13,12 +13,7 @@ import {
   SendHorizonal,
   UserRound,
 } from "lucide-react";
-import type {
-  OptimizedRecipe,
-  Profile,
-  RecipeIdea,
-  RecipeMode,
-} from "@/lib/types";
+import type { OptimizedRecipe, Profile, RecipeMode } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -40,7 +35,6 @@ type Message =
   | { id: number; role: "assistant"; kind: "text"; text: string }
   | { id: number; role: "assistant"; kind: "error"; text: string; retry?: () => void }
   | { id: number; role: "assistant"; kind: "recipe"; recipe: OptimizedRecipe; mode: RecipeMode }
-  | { id: number; role: "assistant"; kind: "ideas"; ideas: RecipeIdea[]; pantry: string[] }
   | { id: number; role: "assistant"; kind: "photo_confirm"; parsed: ParsedPhoto };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
@@ -54,11 +48,14 @@ const msgId = () => nextId++;
 export function ChatHome({
   userId,
   profile,
+  pantryItems: initialPantryItems,
 }: {
   userId: string;
   profile: Profile | null;
+  pantryItems: string[] | null;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [pantryItems, setPantryItems] = useState<string[] | null>(initialPantryItems);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [drawer, setDrawer] = useState<"none" | "pantry" | "photo">("none");
@@ -150,56 +147,6 @@ export function ChatHome({
         } else {
           push({ role: "assistant", kind: "text", text: data.reply as string });
         }
-      },
-      retry
-    );
-  }
-
-  function submitPantry(items: string[]) {
-    setDrawer("none");
-    push({
-      role: "user",
-      kind: "text",
-      text: `Here's what I have: ${items.join(", ")}. What can I make?`,
-    });
-    const retry = () => runPantryIdeas(items);
-    runPantryIdeas(items);
-    function runPantryIdeas(pantry: string[]) {
-      callApi(
-        "/api/chat",
-        { kind: "pantry_ideas", turns: apiTurns("What can I make?"), pantry },
-        (data) => {
-          push({
-            role: "assistant",
-            kind: "ideas",
-            ideas: data.ideas as RecipeIdea[],
-            pantry,
-          });
-        },
-        retry
-      );
-    }
-  }
-
-  function pickIdea(idea: RecipeIdea, pantry: string[]) {
-    push({ role: "user", kind: "text", text: `Build "${idea.title}" for me.` });
-    const retry = () => pickIdea(idea, pantry);
-    callApi(
-      "/api/chat",
-      {
-        kind: "pantry_recipe",
-        turns: apiTurns(`Build "${idea.title}"`),
-        pantry,
-        pickedIdea: `${idea.title} — ${idea.description}`,
-      },
-      (data) => {
-        push({
-          role: "assistant",
-          kind: "recipe",
-          recipe: data.recipe as OptimizedRecipe,
-          mode: "pantry",
-        });
-        setComposerMode("chat");
       },
       retry
     );
@@ -379,40 +326,6 @@ export function ChatHome({
                   userId={userId}
                 />
               );
-            case "ideas":
-              return (
-                <div key={m.id} className="space-y-2">
-                  <p className="text-sm text-muted-foreground">
-                    From your kitchen, here&apos;s what&apos;s worth making
-                    (estimated macros per serving):
-                  </p>
-                  {m.ideas.map((idea, i) => (
-                    <Card key={i} className="p-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-sm font-semibold">{idea.title}</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {idea.description}
-                          </p>
-                          <p className="mt-1.5 font-mono text-xs">
-                            ≈{idea.estimated_macros.calories} kcal · P
-                            {idea.estimated_macros.protein_g} · C
-                            {idea.estimated_macros.carbs_g} · F
-                            {idea.estimated_macros.fat_g}
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          onClick={() => pickIdea(idea, m.pantry)}
-                          disabled={loading}
-                        >
-                          Build it
-                        </Button>
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              );
             case "photo_confirm":
               return (
                 <Card key={m.id} className="space-y-3 p-4">
@@ -523,8 +436,9 @@ export function ChatHome({
 
       {drawer === "pantry" && (
         <PantryDrawer
+          initialItems={pantryItems}
           onClose={() => setDrawer("none")}
-          onSubmit={submitPantry}
+          onSaved={setPantryItems}
         />
       )}
       {drawer === "photo" && (

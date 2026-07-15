@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { chatCompletion, structuredCompletion } from "@/lib/ai/client";
-import {
-  PANTRY_IDEAS_JSON_INSTRUCTIONS,
-  RECIPE_JSON_INSTRUCTIONS,
-  profileContext,
-} from "@/lib/ai/prompts";
-import { pantryIdeasSchema, recipeSchema } from "@/lib/ai/schemas";
+import { RECIPE_JSON_INSTRUCTIONS, profileContext } from "@/lib/ai/prompts";
+import { recipeSchema } from "@/lib/ai/schemas";
 import { verifyMacros } from "@/lib/ai/nutrition";
 import { withAiGuard } from "@/app/api/_lib/handler";
 
@@ -18,13 +14,8 @@ const turnSchema = z.object({
 });
 
 const requestSchema = z.object({
-  kind: z.enum(["chat", "recipe", "pantry_ideas", "pantry_recipe", "photo_recipe"]),
+  kind: z.enum(["chat", "recipe", "photo_recipe"]),
   turns: z.array(turnSchema).min(1).max(30),
-  // pantry_ideas / pantry_recipe
-  pantry: z.array(z.string()).optional(),
-  // pantry_recipe: the idea the user picked
-  pickedIdea: z.string().optional(),
-  // photo_recipe: the confirmed parsed recipe text
   parsedRecipe: z.string().optional(),
 });
 
@@ -36,10 +27,10 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-  const { kind, turns, pantry, pickedIdea, parsedRecipe } = body.data;
+  const { kind, turns, parsedRecipe } = body.data;
 
-  return withAiGuard(async ({ profile }) => {
-    const baseContext = profileContext(profile);
+  return withAiGuard(async ({ profile, pantryItems }) => {
+    const baseContext = `${profileContext(profile)}\n\nSAVED PANTRY (background ingredients available at home): ${pantryItems.length ? pantryItems.join(", ") : "none saved"}\nUse these items as available alongside any ingredients the user names in their message. Do not assume other ingredients beyond basic salt, spices, and cooking oil; call out additional groceries needed.`;
 
     switch (kind) {
       case "chat": {
@@ -76,32 +67,6 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      case "pantry_ideas": {
-        const ideas = await structuredCompletion({
-          tier: "light",
-          context: `${baseContext}\n\nUSER'S PANTRY: ${(pantry ?? []).join(", ")}\n\n${PANTRY_IDEAS_JSON_INSTRUCTIONS}`,
-          turns,
-          schema: pantryIdeasSchema,
-        });
-        return NextResponse.json({ kind: "pantry_ideas", ...ideas });
-      }
-
-      case "pantry_recipe": {
-        const recipe = await structuredCompletion({
-          tier: "heavy",
-          context: `${baseContext}\n\nUSER'S PANTRY: ${(pantry ?? []).join(", ")}\n\nThe user picked this idea: "${pickedIdea ?? ""}". Build the full recipe using their pantry (plus assumed common staples). original_macros = a typical, non-optimized take on this dish.\n\n${RECIPE_JSON_INSTRUCTIONS}`,
-          turns,
-          schema: recipeSchema,
-        });
-        const optimized = await verifyMacros(
-          recipe.optimized_macros,
-          recipe.ingredients
-        );
-        return NextResponse.json({
-          kind: "recipe",
-          recipe: { ...recipe, optimized_macros: optimized },
-        });
-      }
     }
   });
 }
