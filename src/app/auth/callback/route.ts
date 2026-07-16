@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -7,27 +8,57 @@ export async function GET(request: Request) {
   const next = searchParams.get("next");
 
   if (code) {
-    const supabase = createClient();
+    const cookieStore = cookies();
+    const cookiesToSet: { name: string; value: string; options: any }[] = [];
+
+    const supabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://localhost:54321",
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+        "publishable-key-placeholder",
+      {
+        cookies: {
+          getAll() {
+            return cookieStore.getAll();
+          },
+          setAll(setCookies) {
+            cookiesToSet.push(...setCookies);
+            try {
+              setCookies.forEach(({ name, value, options }) =>
+                cookieStore.set(name, value, options)
+              );
+            } catch {
+              // Server Components can’t write cookies; middleware handles refresh.
+            }
+          },
+        },
+      }
+    );
+
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
+      let target = "/";
       if (next === "/auth/set-password") {
-        return NextResponse.redirect(`${origin}${next}`);
+        target = next;
+      } else {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          const { data: profile } = await supabase
+            .from("profiles")
+            .select("user_id")
+            .eq("user_id", user.id)
+            .maybeSingle();
+          target = profile ? "/" : "/onboarding";
+        }
       }
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("user_id")
-          .eq("user_id", user.id)
-          .maybeSingle();
-        return NextResponse.redirect(
-          `${origin}${profile ? "/" : "/onboarding"}`
-        );
-      }
-      return NextResponse.redirect(`${origin}/`);
+      const response = NextResponse.redirect(`${origin}${target}`);
+      cookiesToSet.forEach(({ name, value, options }) =>
+        response.cookies.set(name, value, options)
+      );
+      return response;
     }
   }
 
