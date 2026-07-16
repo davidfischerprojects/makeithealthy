@@ -31,9 +31,12 @@ export default async function ProfilePage() {
         <SignOutButton />
       </div>
       <h1 className="mb-1 text-2xl font-bold">Your profile</h1>
-      <p className="mb-6 text-sm text-muted-foreground">
-        Signed in as {user.email}. Change anything; targets recompute on save.
-      </p>
+      <div className="mb-6 space-y-1 text-sm text-muted-foreground">
+        <p>Signed in as {user.email}. Change anything; targets recompute on save.</p>
+        <Link href="/auth/set-password" className="font-medium text-primary hover:underline">
+          Change password
+        </Link>
+      </div>
       <ProfileForm
         userId={user.id}
         initial={(profile as Profile) ?? null}

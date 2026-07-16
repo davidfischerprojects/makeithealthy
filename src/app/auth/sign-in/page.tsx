@@ -1,27 +1,37 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Leaf, Mail } from "lucide-react";
+import { Leaf } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 
 export default function SignInPage() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
-    "idle"
-  );
+  const [password, setPassword] = useState("");
+  const [status, setStatus] = useState<"idle" | "signing-in" | "error">("idle");
+  const [errorMessage, setErrorMessage] = useState("");
 
-  async function sendLink(e: React.FormEvent) {
+  async function signIn(e: React.FormEvent) {
     e.preventDefault();
-    setStatus("sending");
+    setStatus("signing-in");
+    setErrorMessage("");
+
     const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
-    });
-    setStatus(error ? "error" : "sent");
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+
+    if (error) {
+      setErrorMessage(error.message);
+      setStatus("error");
+      return;
+    }
+
+    router.replace("/");
+    router.refresh();
   }
 
   return (
@@ -37,39 +47,44 @@ export default function SignInPage() {
           </p>
         </div>
 
-        {status === "sent" ? (
-          <div className="rounded-md bg-secondary p-4 text-center text-sm">
-            <Mail className="mx-auto mb-2 h-5 w-5" />
-            Check your email — the sign-in link is on its way to{" "}
-            <span className="font-medium">{email}</span>.
-          </div>
-        ) : (
-          <form onSubmit={sendLink} className="space-y-3">
-            <Input
-              type="email"
-              required
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-            />
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={status === "sending"}
-            >
-              {status === "sending" ? "Sending…" : "Send me a sign-in link"}
-            </Button>
-            {status === "error" && (
-              <p className="text-center text-sm text-destructive">
-                That didn&apos;t send. Check the address and try again.
-              </p>
-            )}
-            <p className="text-center text-xs text-muted-foreground">
-              No password. We email you a link, you click it, you&apos;re in.
+        <form onSubmit={signIn} className="space-y-3">
+          <Input
+            type="email"
+            required
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+          />
+          <Input
+            type="password"
+            required
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+          />
+          <Button type="submit" className="w-full" disabled={status === "signing-in"}>
+            {status === "signing-in" ? "Signing in…" : "Sign in"}
+          </Button>
+          {status === "error" && (
+            <p className="text-center text-sm text-destructive" role="alert">
+              {errorMessage || "That didn&apos;t work. Please try again."}
             </p>
-          </form>
-        )}
+          )}
+          <p className="text-center text-sm text-muted-foreground">
+            New here?{" "}
+            <Link href="/auth/sign-up" className="font-medium text-primary hover:underline">
+              Create an account
+            </Link>
+          </p>
+          <p className="text-center text-xs text-muted-foreground">
+            Already used a sign-in link?{" "}
+            <Link href="/auth/migrate-password" className="underline">
+              Set a password
+            </Link>
+          </p>
+        </form>
       </Card>
     </main>
   );
