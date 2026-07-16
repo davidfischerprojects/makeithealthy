@@ -56,11 +56,15 @@ export function RecipeCard({
   userId: string;
 }) {
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const verdict = VERDICT_STYLES[recipe.verdict_rating] ?? VERDICT_STYLES.workable;
   const VerdictIcon = verdict.icon;
 
   async function save() {
+    // Guard against double-submit while the insert is in flight.
+    if (saving || saved) return;
+    setSaving(true);
     setSaveError("");
     const supabase = createClient();
     const { error } = await supabase.from("saved_recipes").insert({
@@ -71,6 +75,7 @@ export function RecipeCard({
     });
     if (error) setSaveError("Couldn't save. Try again.");
     else setSaved(true);
+    setSaving(false);
   }
 
   return (
@@ -87,7 +92,7 @@ export function RecipeCard({
           variant={saved ? "secondary" : "outline"}
           size="sm"
           onClick={save}
-          disabled={saved}
+          disabled={saved || saving}
         >
           {saved ? (
             <>
@@ -95,7 +100,7 @@ export function RecipeCard({
             </>
           ) : (
             <>
-              <Bookmark className="h-4 w-4" /> Save
+              <Bookmark className="h-4 w-4" /> {saving ? "Saving…" : "Save"}
             </>
           )}
         </Button>

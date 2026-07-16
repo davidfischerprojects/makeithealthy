@@ -31,13 +31,20 @@ export function MacroBlock({
   servings: number;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
 
   async function copy() {
-    await navigator.clipboard.writeText(
-      macroBlockText(title, macros, servings)
-    );
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setCopyError(false);
+    try {
+      await navigator.clipboard.writeText(
+        macroBlockText(title, macros, servings)
+      );
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard can fail (denied permission or insecure context).
+      setCopyError(true);
+    }
   }
 
   return (
@@ -58,6 +65,11 @@ export function MacroBlock({
           )}
         </Button>
       </div>
+      {copyError && (
+        <p className="mb-2 text-xs text-destructive">
+          Couldn&apos;t copy automatically — select the text below to copy it.
+        </p>
+      )}
       <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-foreground">
         {macroBlockText(title, macros, servings)}
       </pre>

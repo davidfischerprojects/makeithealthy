@@ -104,3 +104,82 @@ as $$
 $$;
 
 revoke execute on function public.increment_ai_usage from public, anon, authenticated;
+
+-- Atomic check-and-increment used by the server to enforce caps without a
+-- read/increment race. Increments the user and global counters only if BOTH
+-- are still under their caps, and returns whether the call is allowed.
+create or replace function public.consume_ai_usage(
+  p_user_id uuid,
+  p_date date,
+  p_user_cap int,
+  p_global_cap int,
+  p_global_sentinel uuid
+)
+returns table (allowed boolean, reason text)
+language plpgsql
+security definer
+as $$
+declare
+  v_user_count int;
+  v_global_count int;
+begin
+  -- Lock/create both counter rows so concurrent calls serialize.
+  insert into public.ai_usage (user_id, usage_date, call_count)
+  values (p_user_id, p_date, 0)
+  on conflict (user_id, usage_date) do nothing;
+  insert into public.ai_usage (user_id, usage_date, call_count)
+  values (p_global_sentinel, p_date, 0)
+  on conflict (user_id, usage_date) do nothing;
+
+  select call_count into v_global_count
+  from public.ai_usage
+  where user_id = p_global_sentinel and usage_date = p_date
+  for update;
+
+  if v_global_count >= p_global_cap then
+    return query select false, 'global';
+    return;
+  end if;
+
+  select call_count into v_user_count
+  from public.ai_usage
+  where user_id = p_user_id and usage_date = p_date
+  for update;
+
+  if v_user_count >= p_user_cap then
+    return query select false, 'user';
+    return;
+  end if;
+
+  update public.ai_usage set call_count = call_count + 1
+  where user_id = p_user_id and usage_date = p_date;
+  update public.ai_usage set call_count = call_count + 1
+  where user_id = p_global_sentinel and usage_date = p_date;
+
+  return query select true, null::text;
+end;
+$$;
+
+revoke execute on function public.consume_ai_usage from public, anon, authenticated;
+
+-- Refund a reserved slot (user + global) when the AI call itself fails,
+-- so transient provider errors don't burn a user's daily quota.
+create or replace function public.refund_ai_usage(
+  p_user_id uuid,
+  p_date date,
+  p_global_sentinel uuid
+)
+returns void
+language sql
+security definer
+as $$
+  update public.ai_usage set call_count = greatest(0, call_count - 1)
+  where usage_date = p_date and user_id in (p_user_id, p_global_sentinel);
+$$;
+
+revoke execute on function public.refund_ai_usage from public, anon, authenticated;
+
+-- Optional retention: drop usage rows older than 30 days to keep the table small.
+-- Schedule with pg_cron if available:
+--   select cron.schedule('ai_usage_cleanup', '0 4 * * *',
+--     $$delete from public.ai_usage where usage_date < current_date - interval '30 days'$$);

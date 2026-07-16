@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 export async function GET(request: Request) {
@@ -9,7 +9,11 @@ export async function GET(request: Request) {
 
   if (code) {
     const cookieStore = cookies();
-    const cookiesToSet: { name: string; value: string; options: any }[] = [];
+    const cookiesToSet: {
+      name: string;
+      value: string;
+      options: CookieOptions;
+    }[] = [];
 
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://localhost:54321",

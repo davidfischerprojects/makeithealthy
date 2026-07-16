@@ -1,10 +1,12 @@
 import { z } from "zod";
 
+const macroValue = z.number().finite().nonnegative();
+
 export const macrosSchema = z.object({
-  calories: z.number(),
-  protein_g: z.number(),
-  carbs_g: z.number(),
-  fat_g: z.number(),
+  calories: macroValue,
+  protein_g: macroValue,
+  carbs_g: macroValue,
+  fat_g: macroValue,
 });
 
 export const recipeSchema = z.object({

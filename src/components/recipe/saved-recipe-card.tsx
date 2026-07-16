@@ -16,18 +16,24 @@ export function SavedRecipeCard({ saved }: { saved: SavedRecipe }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const recipe = saved.recipe;
   const ModeIcon = MODE_ICONS[saved.mode] ?? MessageSquareText;
 
   async function remove() {
     setDeleting(true);
+    setDeleteError("");
     const supabase = createClient();
     const { error } = await supabase
       .from("saved_recipes")
       .delete()
       .eq("id", saved.id);
-    if (!error) router.refresh();
-    else setDeleting(false);
+    if (!error) {
+      router.refresh();
+    } else {
+      setDeleteError("Couldn't remove this recipe. Try again.");
+      setDeleting(false);
+    }
   }
 
   return (
@@ -98,15 +104,20 @@ export function SavedRecipeCard({ saved }: { saved: SavedRecipe }) {
             servings={recipe.servings}
           />
 
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={remove}
-            disabled={deleting}
-          >
-            <Trash2 className="h-4 w-4" /> {deleting ? "Removing…" : "Remove"}
-          </Button>
+          <div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={remove}
+              disabled={deleting}
+            >
+              <Trash2 className="h-4 w-4" /> {deleting ? "Removing…" : "Remove"}
+            </Button>
+            {deleteError && (
+              <p className="mt-1 text-xs text-destructive">{deleteError}</p>
+            )}
+          </div>
         </div>
       )}
     </Card>

@@ -81,14 +81,38 @@ export async function chatCompletion(params: {
 
 function extractJson(text: string): unknown {
   // Models occasionally wrap JSON in fences or prose; salvage the object.
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start) throw new AiError("malformed");
-  try {
-    return JSON.parse(text.slice(start, end + 1));
-  } catch {
-    throw new AiError("malformed");
+  // Strip markdown code fences first, then scan for the first balanced
+  // top-level object so leading/trailing prose (or stray braces) don't
+  // corrupt the parsed span.
+  const cleaned = text.replace(/```(?:json)?/gi, "");
+  const start = cleaned.indexOf("{");
+  if (start === -1) throw new AiError("malformed");
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < cleaned.length; i++) {
+    const char = cleaned[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === "{") depth++;
+    else if (char === "}") {
+      depth--;
+      if (depth === 0) {
+        try {
+          return JSON.parse(cleaned.slice(start, i + 1));
+        } catch {
+          throw new AiError("malformed");
+        }
+      }
+    }
   }
+  throw new AiError("malformed");
 }
 
 // Structured JSON reply, validated against a zod schema.

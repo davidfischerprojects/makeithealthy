@@ -106,28 +106,45 @@ export function ProfileForm({
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!age || !sex || !weight || !height || !goal) return;
+    if (activityDescription.trim().length < 20) {
+      setError(
+        "Tell me a little more about your activity (at least 20 characters)."
+      );
+      return;
+    }
 
     setSaving(true);
-    setSaveStage("analyzing");
     setError("");
 
+    // Only spend an AI call when the description actually changed; otherwise
+    // reuse the previously inferred activity level.
+    const descriptionUnchanged =
+      Boolean(initial?.activity_level) &&
+      activityDescription.trim() === (initial?.activity_description ?? "").trim();
+
     try {
-      const response = await fetch("/api/analyze-activity", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ activityDescription }),
-      });
-      const result = (await response.json().catch(() => ({}))) as {
-        activity_level?: ActivityLevel;
-        error?: string;
-      };
-      if (!response.ok || !result.activity_level) {
-        throw new Error(
-          result.error ?? "I couldn't analyze your activity. Try again."
-        );
+      let inferredActivity: ActivityLevel;
+      if (descriptionUnchanged && initial?.activity_level) {
+        inferredActivity = initial.activity_level;
+      } else {
+        setSaveStage("analyzing");
+        const response = await fetch("/api/analyze-activity", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ activityDescription }),
+        });
+        const result = (await response.json().catch(() => ({}))) as {
+          activity_level?: ActivityLevel;
+          error?: string;
+        };
+        if (!response.ok || !result.activity_level) {
+          throw new Error(
+            result.error ?? "I couldn't analyze your activity. Try again."
+          );
+        }
+        inferredActivity = result.activity_level;
       }
 
-      const inferredActivity = result.activity_level;
       const weightKg = Number(weight) * KG_PER_POUND;
       const heightCm = Number(height) * CM_PER_INCH;
       const updatedTargets = computeTargets({

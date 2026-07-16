@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { checkUsage, recordUsage } from "@/lib/usage";
+import { checkUsage, refundUsage } from "@/lib/usage";
 import { AiError } from "@/lib/ai/client";
 import type { Profile } from "@/lib/types";
 
@@ -21,6 +21,7 @@ export interface AuthedContext {
 export async function withAiGuard(
   handler: (ctx: AuthedContext) => Promise<NextResponse>
 ): Promise<NextResponse> {
+  let reservedUserId: string | null = null;
   try {
     const supabase = createClient();
     const {
@@ -34,6 +35,7 @@ export async function withAiGuard(
       );
     }
 
+    // Atomically reserve a call slot up front (check + increment together).
     const usage = await checkUsage(user.id);
     if (!usage.allowed) {
       return NextResponse.json(
@@ -41,6 +43,7 @@ export async function withAiGuard(
         { status: 429 }
       );
     }
+    reservedUserId = user.id;
 
     const [{ data: profile }, { data: pantry }] = await Promise.all([
       supabase.from("profiles").select("*").eq("user_id", user.id).maybeSingle(),
@@ -56,9 +59,13 @@ export async function withAiGuard(
       profile: (profile as Profile) ?? null,
       pantryItems: pantry?.items ?? [],
     });
-    await recordUsage(user.id);
     return response;
   } catch (err) {
+    // The AI call failed after we reserved a slot — refund it so a transient
+    // error doesn't cost the user a call against their daily cap.
+    if (reservedUserId) {
+      await refundUsage(reservedUserId).catch(() => {});
+    }
     console.error("AI route error:", err);
     const message =
       err instanceof AiError && err.kind === "malformed"
